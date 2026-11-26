@@ -1,0 +1,673 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#f59f8b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Wordwind">
+<meta name="description" content="Swipe across a letter wheel to fill the crossword. 200 levels.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Wordwind</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=DM+Sans:wght@400;500;700&display=swap">
+<style>
+/* Layout: one-screen app. Sky scene behind; grid fills the top, word preview, then a glass letter wheel flanked by tool buttons. */
+:root{
+  --ink:#14213a;          /* tile letters, dark text */
+  --paper:#fbfcff;        /* revealed tiles, panels */
+  --glass:rgba(255,255,255,.22);
+  --glass-edge:rgba(255,255,255,.45);
+  --accent:#ff8a3d;       /* chapter accent, set per chapter by JS */
+  --sky-a:#ffb48a; --sky-b:#7aa7e0; --sky-c:#2b4a8c;
+  --coin:#ffd45c;
+  --display:"Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --body:"DM Sans", "Helvetica Neue", Arial, system-ui, sans-serif;
+  color-scheme: light;
+}
+html,body{height:100%;}
+body{margin:0;background:var(--sky-c);color:#fff;font-family:var(--body);font-size:14px;overflow:hidden;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;-webkit-text-size-adjust:100%;}
+button{touch-action:manipulation;font-family:inherit;}
+#sky{position:fixed;inset:0;z-index:0;background:linear-gradient(180deg,var(--sky-a) 0%,var(--sky-b) 48%,var(--sky-c) 100%);transition:background 1s;}
+#fx{position:fixed;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;}
+#app{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;box-sizing:border-box;touch-action:none;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-top:calc(10px + env(safe-area-inset-top,0px));padding-bottom:calc(14px + env(safe-area-inset-bottom,0px));
+  max-width:560px;margin:0 auto;}
+header{display:flex;align-items:center;gap:10px;}
+.pill{display:flex;align-items:center;gap:6px;background:rgba(10,20,45,.28);border:1px solid var(--glass-edge);
+  border-radius:999px;padding:6px 12px;font:700 15px/1 var(--display);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);}
+.icon-btn{appearance:none;border:1px solid var(--glass-edge);background:rgba(10,20,45,.28);color:#fff;border-radius:50%;
+  width:40px;height:40px;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);}
+.icon-btn:focus-visible,.tool:focus-visible,.btn:focus-visible{outline:3px solid #fff;outline-offset:2px;}
+.title{flex:1;min-width:0;text-align:center;line-height:1.1;}
+.title b{display:block;font:800 18px/1.1 var(--display);letter-spacing:.01em;}
+.title small{display:block;font:500 11px/1.3 var(--body);text-transform:uppercase;letter-spacing:.14em;opacity:.85;}
+.coin{width:16px;height:16px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff6c9,var(--coin) 45%,#d99a13);box-shadow:inset 0 0 0 1.5px #c98a0c;}
+
+#board{flex:1;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;padding:10px 0;}
+#grid{position:relative;}
+.tile{position:absolute;border-radius:18%;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.38);
+  box-sizing:border-box;display:grid;place-items:center;font:800 1em/1 var(--display);color:var(--ink);
+  transition:background .25s, transform .25s;}
+.tile.rev{background:var(--paper);border-color:#fff;box-shadow:0 2px 0 rgba(10,20,45,.18);}
+.tile.rev span{animation:pop .38s cubic-bezier(.3,1.6,.5,1) both;animation-delay:var(--d,0s);}
+.tile.hinted{color:color-mix(in srgb,var(--ink) 55%, var(--accent));}
+.tile.flash{animation:flash .6s ease;}
+.tile.pick{cursor:pointer;animation:breathe 1s ease-in-out infinite;}
+@keyframes pop{0%{transform:scale(0);opacity:0}100%{transform:scale(1);opacity:1}}
+@keyframes flash{0%,100%{transform:scale(1)}40%{transform:scale(1.15);background:var(--coin)}}
+@keyframes breathe{50%{background:rgba(255,255,255,.45)}}
+
+#preview{height:46px;display:flex;justify-content:center;align-items:center;gap:3px;}
+#preview .ch{background:var(--accent);color:#fff;font:800 24px/1 var(--display);padding:8px 7px;min-width:18px;text-align:center;border-radius:9px;
+  box-shadow:0 2px 0 rgba(0,0,0,.18);animation:pop .15s ease-out both;}
+#preview.bad{animation:shake .4s;}
+#preview.ok .ch{background:#3fbf7f}
+#preview.dup .ch{background:#8f9bb3}
+#preview.bonus .ch{background:var(--coin);color:var(--ink)}
+@keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+#msg{height:20px;text-align:center;font:700 14px/20px var(--display);letter-spacing:.04em;text-shadow:0 1px 3px rgba(0,0,0,.35);}
+
+#deck{display:grid;grid-template-columns:56px 1fr 56px;align-items:center;gap:6px;}
+.side{display:flex;flex-direction:column;gap:14px;align-items:center;}
+.tool{appearance:none;position:relative;width:52px;height:52px;border-radius:50%;border:1px solid var(--glass-edge);
+  background:rgba(10,20,45,.3);color:#fff;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  transition:transform .12s;}
+.tool:active{transform:scale(.92);}
+.tool .cost{position:absolute;bottom:-8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:3px;
+  background:var(--paper);color:var(--ink);font:700 11px/1 var(--display);padding:3px 6px;border-radius:99px;white-space:nowrap;}
+.tool .cost .coin{width:10px;height:10px;}
+.tool .badge{position:absolute;top:-4px;right:-4px;background:var(--coin);color:var(--ink);font:800 11px/18px var(--display);min-width:18px;height:18px;border-radius:9px;text-align:center;padding:0 3px;box-sizing:border-box;}
+.tool.on{background:var(--accent);}
+#wheelwrap{display:flex;justify-content:center;min-width:0;}
+#wheel{position:relative;width:100%;max-width:min(36vh,300px);aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.34),rgba(255,255,255,.14) 70%);
+  border:1.5px solid var(--glass-edge);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);touch-action:none;cursor:pointer;}
+#wheel svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;}
+#wheel polyline{fill:none;stroke:var(--accent);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;opacity:.9;}
+.lt{position:absolute;width:var(--ls);height:var(--ls);margin:calc(var(--ls) / -2) 0 0 calc(var(--ls) / -2);border-radius:50%;
+  display:grid;place-items:center;font:800 calc(var(--ls) * .55)/1 var(--display);color:#fff;text-shadow:0 2px 0 rgba(10,20,45,.25);
+  transition:left .35s cubic-bezier(.4,1.3,.5,1), top .35s cubic-bezier(.4,1.3,.5,1), background .1s, transform .1s;pointer-events:none;}
+.lt.sel{background:var(--accent);transform:scale(1.06);text-shadow:none;}
+
+.overlay{position:fixed;inset:0;z-index:20;touch-action:pan-y;display:grid;place-items:center;background:rgba(8,14,32,.55);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));}
+.card{background:var(--paper);color:var(--ink);border-radius:22px;padding:24px 22px;width:min(100%,380px);box-sizing:border-box;max-height:calc(100% - 40px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  box-shadow:0 20px 50px rgba(0,0,0,.3);animation:rise .35s cubic-bezier(.3,1.4,.5,1);}
+@keyframes rise{from{transform:translateY(30px) scale(.95);opacity:0}}
+.card h2{font:800 28px/1.05 var(--display);margin:0 0 4px;text-wrap:balance;}
+.card .eyebrow{font:700 11px/1 var(--body);text-transform:uppercase;letter-spacing:.16em;color:var(--accent);margin:0 0 10px;}
+.card p{margin:0 0 14px;line-height:1.5;color:#3b4763;}
+.btn{appearance:none;border:0;background:var(--accent);color:#fff;font:800 18px/1 var(--display);padding:15px 20px;border-radius:14px;width:100%;cursor:pointer;
+  box-shadow:0 3px 0 rgba(0,0,0,.18);}
+.btn.ghost{background:#eef1f8;color:var(--ink);box-shadow:none;font-size:15px;padding:12px;}
+.stack{display:flex;flex-direction:column;gap:10px;}
+.wordlist{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px;}
+.wordlist span{background:#eef1f8;border-radius:8px;padding:5px 8px;font:700 13px/1 var(--display);letter-spacing:.06em;}
+.reward{display:flex;align-items:center;gap:8px;font:800 22px/1 var(--display);margin:0 0 16px;}
+.reward .coin{width:22px;height:22px;}
+.chap{margin:0 0 14px;}
+.chap h3{font:700 13px/1 var(--body);text-transform:uppercase;letter-spacing:.12em;margin:0 0 8px;color:#5a6684;}
+.lvls{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;}
+.lvls button{appearance:none;border:0;border-radius:10px;padding:9px 0;font:700 15px/1 var(--display);background:#eef1f8;color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums;}
+.lvls button.done{background:color-mix(in srgb,var(--c) 22%, #fff);}
+.lvls button.cur{background:var(--c);color:#fff;}
+.lvls button:disabled{opacity:.35;cursor:default;}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #e4e8f1;}
+.switch{appearance:none;width:46px;height:28px;border-radius:14px;background:#cfd5e3;position:relative;cursor:pointer;border:0;}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .2s;}
+.switch[aria-checked="true"]{background:var(--accent);}
+.switch[aria-checked="true"]::after{left:21px;}
+#toast{position:fixed;left:50%;top:calc(70px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:30;background:var(--paper);color:var(--ink);
+  font:700 14px/1 var(--display);padding:10px 16px;border-radius:99px;box-shadow:0 6px 20px rgba(0,0,0,.2);transition:opacity .25s;white-space:nowrap;}
+.fly{position:fixed;z-index:25;pointer-events:none;}
+/* short screens */
+@media (max-height:640px) and (orientation:portrait){
+  #preview{height:40px} #preview .ch{font-size:20px;padding:7px 6px}
+  .tool{width:46px;height:46px} #deck{grid-template-columns:50px 1fr 50px}
+  #wheel{max-width:min(34vh,260px)}
+}
+/* phone landscape: grid on the left, wheel on the right */
+@media (orientation:landscape) and (max-height:560px){
+  #app{max-width:none;display:grid;grid-template-columns:1fr minmax(0,min(52vw,440px));grid-template-rows:auto 1fr auto auto auto;column-gap:16px;
+    padding-top:calc(8px + env(safe-area-inset-top,0px));padding-bottom:calc(8px + env(safe-area-inset-bottom,0px));}
+  header{grid-column:1 / -1;}
+  #board{grid-column:1;grid-row:2 / 6;padding:4px 0;}
+  #msg{grid-column:2;grid-row:2;align-self:end;}
+  #preview{grid-column:2;grid-row:3;height:38px;} #preview .ch{font-size:19px;padding:6px 5px}
+  #deck{grid-column:2;grid-row:4;}
+  #wheel{max-width:min(62vh,280px);}
+  .tool{width:46px;height:46px}
+  #toast{top:calc(56px + env(safe-area-inset-top,0px));}
+}
+@media (prefers-reduced-motion: reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important;}}
+</style>
+
+</head>
+<body>
+<div id="sky"></div>
+<canvas id="fx"></canvas>
+<div id="app">
+  <header>
+    <button class="icon-btn" id="menuBtn" aria-label="Levels and settings">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 5h12M3 9h12M3 13h12"/></svg>
+    </button>
+    <div class="title"><small id="chapName">First Light</small><b id="lvlName">Level 1</b></div>
+    <div class="pill" id="coins" aria-label="Coins"><span class="coin"></span><span id="coinN">150</span></div>
+  </header>
+  <div id="board"><div id="grid"></div></div>
+  <div id="msg"></div>
+  <div id="preview" aria-live="polite"></div>
+  <div id="deck">
+    <div class="side">
+      <button class="tool" id="shuffleBtn" aria-label="Shuffle letters">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h4c4 0 6 10 10 10h4M18 14l3 3-3 3M3 17h4c1.6 0 2.8-1.6 3.8-3.5M13.2 9.5C14.2 8 15.4 7 17 7h4M18 4l3 3-3 3"/></svg>
+      </button>
+      <button class="tool" id="bonusBtn" aria-label="Bonus words">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.5l2.7 6 6.5.6-4.9 4.3 1.5 6.4L12 16.5l-5.8 3.3 1.5-6.4L2.8 9.1l6.5-.6z"/></svg>
+        <span class="badge" id="bonusN">0</span>
+      </button>
+    </div>
+    <div id="wheelwrap"><div id="wheel" aria-label="Letter wheel: drag across letters to make a word"><svg><polyline id="line" points=""/></svg></div></div>
+    <div class="side">
+      <button class="tool" id="hintBtn" aria-label="Reveal a letter">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.8.6 1.1 1.4 1.1 2.2h5c0-.8.3-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg>
+        <span class="cost"><span class="coin"></span>30</span>
+      </button>
+      <button class="tool" id="pickBtn" aria-label="Choose a square to reveal">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+        <span class="cost"><span class="coin"></span>60</span>
+      </button>
+    </div>
+  </div>
+</div>
+<div id="toast" style="opacity:0"></div>
+<div id="layer"></div>
+
+<script src="levels.js"></script>
+<script>
+(() => {
+const LEVELS = window.LEVELS || [];
+const HINT_COST = 30, PICK_COST = 60, BONUS_EVERY = 8, BONUS_REWARD = 25;
+
+const CHAPTERS = [
+  ["First Light",  ["#ffcf9e","#f59f8b","#6b6fb5"], "#f0703a", "dawn"],
+  ["Open Skies",   ["#bfe6ff","#6db3ec","#2f6fbd"], "#ff8a3d", "day"],
+  ["Trade Winds",  ["#c8f3ea","#5fc2c0","#22708a"], "#ff7b54", "day"],
+  ["Golden Hour",  ["#ffe39b","#f6a65b","#b8566b"], "#d94f5c", "dusk"],
+  ["Violet Dusk",  ["#f4a7b9","#9b6fc4","#3a2e6e"], "#ff8f6b", "dusk"],
+  ["Moonrise",     ["#4a5fa8","#283a78","#0f1838"], "#f2b94b", "night"],
+  ["Aurora",       ["#5be0b3","#2a6f8f","#0c1b33"], "#ff6fa8", "aurora"],
+  ["Storm Front",  ["#a8b6c8","#5d6f88","#27334a"], "#ffb13d", "storm"],
+  ["Snowfield",    ["#eef6ff","#a9c6e8","#5878a8"], "#ef5f6a", "snow"],
+  ["Starfield",    ["#2c2a6b","#14123d","#05051a"], "#ffcc4d", "night"],
+];
+const chapterOf = i => CHAPTERS[Math.floor(i / 10) % CHAPTERS.length];
+
+// ---------- state ----------
+const KEY = "wordwind.v1";
+let S = { lvl: 0, best: 0, coins: 150, sound: true, bonusMeter: 0, cur: null };
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && typeof s.lvl === "number") S = Object.assign(S, s); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+let lv, cells, wordIdx, order, cs = 40, pickMode = false;
+const $ = id => document.getElementById(id);
+const gridEl = $("grid"), wheel = $("wheel"), line = $("line"), preview = $("preview");
+
+// ---------- audio ----------
+let ac = null;
+function tone(freq, dur = .12, type = "sine", vol = .14, when = 0) {
+  if (!S.sound) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === "suspended") ac.resume();
+    const t = ac.currentTime + when, o = ac.createOscillator(), g = ac.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + .02);
+  } catch (e) {}
+}
+const SCALE = [523, 587, 659, 784, 880, 1047, 1175, 1319];
+const sfx = {
+  letter: n => tone(SCALE[Math.min(n, 7)], .1, "triangle", .12),
+  good: () => [0, 2, 4].forEach((k, i) => tone(SCALE[k] , .18, "triangle", .12, i * .07)),
+  bonus: () => [4, 5, 7].forEach((k, i) => tone(SCALE[k], .16, "sine", .12, i * .06)),
+  bad: () => { tone(220, .14, "sine", .1); tone(196, .18, "sine", .1, .1); },
+  dup: () => tone(440, .12, "sine", .08),
+  win: () => [0, 2, 4, 7, 4, 7].forEach((k, i) => tone(SCALE[k] * (i > 3 ? 2 : 1) / 2 * 2, .22, "triangle", .12, i * .09)),
+  coin: () => { tone(1319, .08, "square", .05); tone(1760, .12, "square", .05, .06); },
+};
+
+// ---------- level setup ----------
+function loadLevel(i, keepProgress) {
+  i = Math.max(0, Math.min(i, LEVELS.length - 1));
+  S.lvl = i;
+  const L = LEVELS[i];
+  if (!keepProgress || !S.cur || S.cur.lvl !== i) S.cur = { lvl: i, found: [], rev: [], hinted: [], bonus: [] };
+  lv = L;
+  cells = new Map();
+  wordIdx = new Map();
+  L.w.forEach(([w, r, c, d], k) => {
+    wordIdx.set(w, k);
+    for (let j = 0; j < w.length; j++) {
+      const rr = d === "v" ? r + j : r, cc = d === "h" ? c + j : c, key = rr + "," + cc;
+      if (!cells.has(key)) cells.set(key, { ch: w[j], r: rr, c: cc, words: [] });
+      cells.get(key).words.push(k);
+    }
+  });
+  order = L.l.split("");
+  applyTheme();
+  buildGrid(); buildWheel(); updateHud();
+  save();
+}
+
+function applyTheme() {
+  const [name, sky, accent] = chapterOf(S.lvl);
+  const root = document.documentElement.style;
+  root.setProperty("--sky-a", sky[0]); root.setProperty("--sky-b", sky[1]); root.setProperty("--sky-c", sky[2]);
+  root.setProperty("--accent", accent);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", sky[0]);
+  $("chapName").textContent = name;
+  $("lvlName").textContent = "Level " + (S.lvl + 1);
+  fx.mode = chapterOf(S.lvl)[3];
+  fx.reset();
+}
+
+function buildGrid() {
+  gridEl.innerHTML = "";
+  const rev = new Set(S.cur.rev), hinted = new Set(S.cur.hinted);
+  for (const [key, cell] of cells) {
+    const t = document.createElement("div");
+    t.className = "tile"; t.dataset.k = key;
+    if (rev.has(key)) { t.classList.add("rev"); if (hinted.has(key)) t.classList.add("hinted"); t.innerHTML = "<span>" + cell.ch + "</span>"; }
+    t.addEventListener("click", () => pickCell(key));
+    cell.el = t; gridEl.appendChild(t);
+  }
+  layoutGrid();
+}
+
+function layoutGrid() {
+  const b = $("board").getBoundingClientRect();
+  const availW = b.width, availH = b.height - 20;
+  cs = Math.floor(Math.min(availW / lv.c, availH / lv.r, 58));
+  const gap = Math.max(2, Math.round(cs * .07));
+  gridEl.style.width = cs * lv.c + "px"; gridEl.style.height = cs * lv.r + "px";
+  gridEl.style.fontSize = Math.round(cs * .56) + "px";
+  for (const cell of cells.values()) {
+    Object.assign(cell.el.style, { left: cell.c * cs + "px", top: cell.r * cs + "px", width: cs - gap + "px", height: cs - gap + "px" });
+  }
+}
+
+let letterEls = [];
+function buildWheel() {
+  letterEls.forEach(e => e.remove());
+  const n = order.length;
+  letterEls = order.map((ch, i) => {
+    const e = document.createElement("div"); e.className = "lt"; e.textContent = ch; e.dataset.i = i;
+    wheel.appendChild(e); return e;
+  });
+  placeLetters();
+}
+function placeLetters() {
+  const n = order.length;
+  wheel.style.setProperty("--ls", Math.round(wheel.getBoundingClientRect().width * (n <= 4 ? .26 : n <= 5 ? .24 : n <= 6 ? .22 : .2)) + "px");
+  const _n = n, R = n <= 4 ? 30 : 33;
+  letterEls.forEach((e, i) => {
+    const a = -Math.PI / 2 + i * 2 * Math.PI / n;
+    e.style.left = 50 + R * Math.cos(a) + "%"; e.style.top = 50 + R * Math.sin(a) + "%";
+  });
+}
+
+function updateHud() {
+  $("coinN").textContent = S.coins;
+  $("bonusN").textContent = S.cur.bonus.length;
+  $("bonusN").hidden = S.cur.bonus.length === 0;
+}
+
+// ---------- swiping ----------
+let path = [], dragging = false, pointer = null, rects = [];
+function hit(x, y) {
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i], cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    if (Math.hypot(x - cx, y - cy) < r.width * .5) return i;
+  }
+  return -1;
+}
+function centers() {
+  const w = wheel.getBoundingClientRect();
+  return path.map(i => { const r = rects[i]; return [(r.left + r.width / 2 - w.left) / w.width * 100, (r.top + r.height / 2 - w.top) / w.height * 100]; });
+}
+function drawPath() {
+  const w = wheel.getBoundingClientRect();
+  const pts = centers();
+  if (dragging && pointer && pts.length) pts.push([(pointer[0] - w.left) / w.width * 100, (pointer[1] - w.top) / w.height * 100]);
+  line.setAttribute("points", pts.map(p => p.join(",")).join(" "));
+  line.parentNode.setAttribute("viewBox", "0 0 100 100");
+  letterEls.forEach((e, i) => e.classList.toggle("sel", path.includes(i)));
+  preview.className = "";
+  preview.innerHTML = path.map(i => '<span class="ch">' + order[i] + "</span>").join("");
+}
+wheel.addEventListener("pointerdown", e => {
+  if (pickMode) setPick(false);
+  rects = letterEls.map(el => el.getBoundingClientRect());
+  const i = hit(e.clientX, e.clientY);
+  if (i < 0) return;
+  e.preventDefault();
+  wheel.setPointerCapture(e.pointerId);
+  dragging = true; path = [i]; pointer = [e.clientX, e.clientY];
+  sfx.letter(0); drawPath();
+});
+wheel.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  pointer = [e.clientX, e.clientY];
+  const i = hit(e.clientX, e.clientY);
+  if (i >= 0) {
+    if (path.length > 1 && path[path.length - 2] === i) { path.pop(); sfx.letter(path.length - 1); }
+    else if (!path.includes(i)) { path.push(i); sfx.letter(path.length - 1); }
+  }
+  drawPath();
+});
+const endDrag = () => {
+  if (!dragging) return;
+  dragging = false;
+  const word = path.map(i => order[i]).join("");
+  path = []; drawPath();
+  line.setAttribute("points", "");
+  if (word.length >= 1) submit(word);
+};
+wheel.addEventListener("pointerup", endDrag);
+wheel.addEventListener("pointercancel", endDrag);
+
+// ---------- words ----------
+function showPreview(word, cls) {
+  preview.innerHTML = word.split("").map(c => '<span class="ch">' + c + "</span>").join("");
+  preview.className = cls;
+  clearTimeout(showPreview.t);
+  showPreview.t = setTimeout(() => { if (!dragging) { preview.innerHTML = ""; preview.className = ""; } }, 700);
+}
+function say(text) {
+  $("msg").textContent = text;
+  clearTimeout(say.t); say.t = setTimeout(() => $("msg").textContent = "", 1400);
+}
+function submit(word) {
+  if (word.length < 3) { if (word.length > 1) { showPreview(word, "bad"); sfx.bad(); } return; }
+  if (wordIdx.has(word)) {
+    if (S.cur.found.includes(word)) { showPreview(word, "dup"); sfx.dup(); say("Already found"); flashWord(word); return; }
+    showPreview(word, "ok"); sfx.good();
+    revealWord(word, true);
+    S.coins += 1; updateHud();
+    checkWin();
+  } else if (lv.b.includes(word)) {
+    if (S.cur.bonus.includes(word)) { showPreview(word, "dup"); sfx.dup(); say("Bonus word already found"); return; }
+    S.cur.bonus.push(word); S.bonusMeter++;
+    showPreview(word, "bonus"); sfx.bonus(); say("Bonus word!");
+    flyStar();
+    if (S.bonusMeter >= BONUS_EVERY) { S.bonusMeter = 0; setTimeout(() => { addCoins(BONUS_REWARD, $("bonusBtn")); toast(BONUS_EVERY + " bonus words: +" + BONUS_REWARD + " coins"); }, 500); }
+    updateHud(); save();
+  } else {
+    showPreview(word, "bad"); sfx.bad();
+  }
+}
+function revealWord(word, earned) {
+  const [w, r, c, d] = lv.w[wordIdx.get(word)];
+  if (!S.cur.found.includes(word)) S.cur.found.push(word);
+  for (let j = 0; j < w.length; j++) {
+    const key = (d === "v" ? r + j : r) + "," + (d === "h" ? c + j : c);
+    revealCell(key, false, earned ? j * .06 : 0);
+  }
+  save();
+}
+function revealCell(key, hinted, delay = 0) {
+  const cell = cells.get(key);
+  if (!S.cur.rev.includes(key)) {
+    S.cur.rev.push(key);
+    if (hinted) S.cur.hinted.push(key);
+    cell.el.classList.add("rev");
+    if (hinted) cell.el.classList.add("hinted");
+    cell.el.style.setProperty("--d", delay + "s");
+    cell.el.innerHTML = "<span>" + cell.ch + "</span>";
+  }
+  // revealing a square can complete crossing words
+  {
+    const rev = new Set(S.cur.rev);
+    for (const k of cell.words) {
+      const [w, r, c, d] = lv.w[k];
+      if (S.cur.found.includes(w)) continue;
+      let all = true;
+      for (let j = 0; j < w.length; j++) if (!rev.has((d === "v" ? r + j : r) + "," + (d === "h" ? c + j : c))) all = false;
+      if (all) S.cur.found.push(w);
+    }
+  }
+}
+function flashWord(word) {
+  const [w, r, c, d] = lv.w[wordIdx.get(word)];
+  for (let j = 0; j < w.length; j++) {
+    const el = cells.get((d === "v" ? r + j : r) + "," + (d === "h" ? c + j : c)).el;
+    el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  }
+}
+function checkWin() {
+  save();
+  if (S.cur.found.length < lv.w.length) return;
+  setTimeout(levelComplete, 900);
+}
+
+// ---------- tools ----------
+$("shuffleBtn").onclick = () => {
+  const idx = order.map((_, i) => i);
+  for (let k = 0; k < 10; k++) {
+    for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+    if (idx.some((v, i) => v !== i)) break;
+  }
+  const newOrder = idx.map(i => order[i]), newEls = idx.map(i => letterEls[i]);
+  order = newOrder; letterEls = newEls; letterEls.forEach((e, i) => e.dataset.i = i);
+  placeLetters(); tone(660, .08, "triangle", .08); tone(880, .08, "triangle", .08, .05);
+};
+function spend(n) {
+  if (S.coins < n) { toast("You need " + n + " coins. Find bonus words to earn more."); sfx.bad(); return false; }
+  S.coins -= n; updateHud(); save(); return true;
+}
+$("hintBtn").onclick = () => {
+  setPick(false);
+  // pick the unfound word with the fewest letters showing, reveal its first hidden letter
+  const rev = new Set(S.cur.rev);
+  let best = null;
+  lv.w.forEach(([w, r, c, d]) => {
+    if (S.cur.found.includes(w)) return;
+    const keys = [...w].map((_, j) => (d === "v" ? r + j : r) + "," + (d === "h" ? c + j : c));
+    const hidden = keys.filter(k => !rev.has(k));
+    if (!hidden.length) return;
+    const score = keys.length - hidden.length;
+    if (!best || score < best.score || (score === best.score && w.length < best.len)) best = { score, key: hidden[0], len: w.length };
+  });
+  if (!best || !spend(HINT_COST)) return;
+  revealCell(best.key, true); cells.get(best.key).el.classList.add("flash");
+  tone(988, .12, "sine", .1); checkWin(); save();
+};
+function setPick(on) {
+  pickMode = on;
+  $("pickBtn").classList.toggle("on", on);
+  for (const [k, cell] of cells) cell.el.classList.toggle("pick", on && !S.cur.rev.includes(k));
+  if (on) say("Tap a square to reveal it");
+}
+$("pickBtn").onclick = () => {
+  if (pickMode) return setPick(false);
+  if (S.coins < PICK_COST) { toast("You need " + PICK_COST + " coins. Find bonus words to earn more."); sfx.bad(); return; }
+  setPick(true);
+};
+function pickCell(key) {
+  if (!pickMode || S.cur.rev.includes(key)) return;
+  if (!spend(PICK_COST)) return setPick(false);
+  setPick(false);
+  revealCell(key, true); tone(988, .12, "sine", .1); checkWin(); save();
+}
+$("bonusBtn").onclick = () => {
+  const found = S.cur.bonus;
+  const left = BONUS_EVERY - S.bonusMeter;
+  modal(`<p class="eyebrow">Bonus words</p><h2>${found.length ? found.length + " found" : "None yet"}</h2>
+    <p>Real words that aren't in the puzzle still count. Every ${BONUS_EVERY} earns ${BONUS_REWARD} coins. ${left} more to go.</p>
+    ${found.length ? '<div class="wordlist">' + found.map(w => "<span>" + w + "</span>").join("") + "</div>" : ""}
+    <button class="btn" data-close>Back to the puzzle</button>`);
+};
+
+// ---------- coins & effects ----------
+function addCoins(n, fromEl) {
+  const from = (fromEl || $("coins")).getBoundingClientRect(), to = $("coins").getBoundingClientRect();
+  const count = Math.min(8, Math.ceil(n / 5));
+  for (let i = 0; i < count; i++) {
+    const c = document.createElement("span"); c.className = "coin fly";
+    c.style.left = from.left + from.width / 2 + "px"; c.style.top = from.top + from.height / 2 + "px";
+    document.body.appendChild(c);
+    const dx = to.left + 12 - (from.left + from.width / 2), dy = to.top + 8 - (from.top + from.height / 2);
+    c.animate([{ transform: "translate(0,0) scale(1)" }, { transform: `translate(${dx * .4 + (Math.random() - .5) * 80}px,${dy * .4 - 40}px) scale(1.3)` }, { transform: `translate(${dx}px,${dy}px) scale(.7)` }],
+      { duration: 700, delay: i * 70, easing: "ease-in", fill: "both" }).onfinish = () => c.remove();
+  }
+  setTimeout(() => { S.coins += n; updateHud(); save(); sfx.coin(); }, 700 + count * 70);
+}
+function flyStar() {
+  const from = preview.getBoundingClientRect(), to = $("bonusBtn").getBoundingClientRect();
+  const s = document.createElement("div"); s.className = "fly";
+  s.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="#ffd45c"><path d="M12 2.5l2.7 6 6.5.6-4.9 4.3 1.5 6.4L12 16.5l-5.8 3.3 1.5-6.4L2.8 9.1l6.5-.6z"/></svg>';
+  s.style.left = from.left + from.width / 2 - 13 + "px"; s.style.top = from.top + "px";
+  document.body.appendChild(s);
+  s.animate([{ transform: "translate(0,0) scale(1.4)" }, { transform: `translate(${to.left - from.left - from.width / 2 + 26}px,${to.top - from.top + 13}px) scale(.6)` }],
+    { duration: 600, easing: "cubic-bezier(.5,0,.8,.6)", fill: "both" }).onfinish = () => s.remove();
+}
+function toast(t) {
+  const el = $("toast"); el.textContent = t; el.style.opacity = 1;
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.style.opacity = 0, 2200);
+}
+
+// ---------- overlays ----------
+function modal(html, onClose) {
+  const o = document.createElement("div"); o.className = "overlay";
+  o.innerHTML = '<div class="card" role="dialog" aria-modal="true">' + html + "</div>";
+  o.addEventListener("click", e => {
+    if (e.target === o || e.target.closest("[data-close]")) { o.remove(); onClose && onClose(); }
+  });
+  $("layer").appendChild(o);
+  o.querySelector("button")?.focus();
+  return o;
+}
+function levelComplete() {
+  sfx.win(); fx.burst();
+  const i = S.lvl, chapterEnd = i % 10 === 9, last = i === LEVELS.length - 1;
+  S.best = Math.max(S.best, i + 1);
+  const reward = chapterEnd ? 50 : 10;
+  const nextI = last ? 0 : i + 1;
+  const words = lv.w.map(x => x[0]);
+  S.cur = null; S.lvl = nextI; save();
+  const head = last ? `<p class="eyebrow">All ${LEVELS.length} levels</p><h2>You finished Wordwind</h2><p>Every puzzle solved. Play them again from the start, or pick any level from the menu.</p>`
+    : chapterEnd ? `<p class="eyebrow">Chapter complete</p><h2>${chapterOf(i)[0]}</h2><p>Next up: ${chapterOf(nextI)[0]}.</p>`
+    : `<p class="eyebrow">${chapterOf(i)[0]} · ${i % 10 + 1} of 10</p><h2>Level ${i + 1} solved</h2>`;
+  const o = modal(`${head}<div class="wordlist">${words.map(w => "<span>" + w + "</span>").join("")}</div>
+    <div class="reward"><span class="coin"></span>+${reward}</div>
+    <button class="btn" id="nextBtn" data-close>${last ? "Start over" : "Level " + (nextI + 1)}</button>`, () => loadLevel(nextI));
+  setTimeout(() => addCoins(reward, o.querySelector(".reward")), 300);
+}
+$("menuBtn").onclick = () => {
+  setPick(false);
+  const total = LEVELS.length, unlocked = Math.min(total - 1, S.best);
+  let chaps = "";
+  for (let c = 0; c * 10 < total; c++) {
+    const [name, sky, accent] = CHAPTERS[c % CHAPTERS.length];
+    if (c * 10 > unlocked) { chaps += `<div class="chap"><h3>${name} · locked</h3></div>`; break; }
+    let btns = "";
+    for (let i = c * 10; i < Math.min(total, c * 10 + 10); i++) {
+      btns += `<button data-l="${i}" class="${i === S.lvl ? "cur" : i < S.best ? "done" : ""}" ${i > unlocked ? "disabled" : ""} aria-label="Level ${i + 1}">${i + 1}</button>`;
+    }
+    chaps += `<div class="chap" style="--c:${accent}"><h3>${name}</h3><div class="lvls">${btns}</div></div>`;
+  }
+  const o = modal(`<p class="eyebrow">Wordwind</p><h2>Levels</h2>
+    <div class="row"><span>Sound</span><button class="switch" id="soundSw" role="switch" aria-checked="${S.sound}" aria-label="Sound"></button></div>
+    <div class="row" style="margin-bottom:14px"><span>How to play</span><span style="color:#5a6684;font-size:13px;text-align:right">Drag across the letters to spell words that fill the grid.</span></div>
+    ${chaps}<button class="btn ghost" data-close>Close</button>`);
+  o.querySelector("#soundSw").onclick = e => { S.sound = !S.sound; e.currentTarget.setAttribute("aria-checked", S.sound); save(); };
+  o.querySelectorAll("[data-l]").forEach(b => b.onclick = () => { o.remove(); loadLevel(+b.dataset.l, true); });
+  o.querySelector(".chap .cur")?.scrollIntoView({ block: "center" });
+};
+
+// ---------- sky effects ----------
+const fx = (() => {
+  const cv = $("fx"), g = cv.getContext("2d");
+  let W, H, parts = [], sparks = [], mode = "day", t0 = performance.now();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function size() { const d = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0); }
+  function reset() {
+    parts = [];
+    const m = api.mode;
+    if (m === "night" || m === "aurora") for (let i = 0; i < 90; i++) parts.push({ k: "star", x: Math.random() * W, y: Math.random() * H * .75, r: Math.random() * 1.4 + .3, p: Math.random() * 6 });
+    if (m === "day" || m === "dawn" || m === "dusk" || m === "storm") for (let i = 0; i < (m === "storm" ? 9 : 6); i++) parts.push({ k: "cloud", x: Math.random() * W, y: Math.random() * H * .6, s: 40 + Math.random() * 70, v: .08 + Math.random() * .15 });
+    if (m === "snow") for (let i = 0; i < 70; i++) parts.push({ k: "snow", x: Math.random() * W, y: Math.random() * H, r: 1 + Math.random() * 2.5, v: .3 + Math.random() * .6 });
+    if (m === "storm") for (let i = 0; i < 80; i++) parts.push({ k: "rain", x: Math.random() * W, y: Math.random() * H, v: 6 + Math.random() * 4 });
+    if (m === "dawn" || m === "dusk") parts.push({ k: "sun", x: W * .78, y: H * .16, r: 46 });
+  }
+  function cloud(x, y, s, a) {
+    g.fillStyle = `rgba(255,255,255,${a})`;
+    g.beginPath();
+    [[0, 0, .5], [.45, -.2, .42], [.85, 0, .4], [.35, .12, .45]].forEach(([dx, dy, r]) => { g.moveTo(x + dx * s * 2 + r * s, y + dy * s); g.arc(x + dx * s * 2, y + dy * s, r * s, 0, 7); });
+    g.fill();
+  }
+  function frame(now) {
+    const t = (now - t0) / 1000;
+    g.clearRect(0, 0, W, H);
+    const m = api.mode;
+    if (m === "aurora") {
+      for (let b = 0; b < 3; b++) {
+        g.beginPath();
+        for (let x = 0; x <= W; x += 12) { const y = H * (.18 + b * .07) + Math.sin(x / 120 + t * .4 + b) * 30; x ? g.lineTo(x, y) : g.moveTo(x, y); }
+        g.strokeStyle = `hsla(${150 + b * 40},90%,65%,.16)`; g.lineWidth = 60; g.stroke();
+      }
+    }
+    for (const p of parts) {
+      if (p.k === "star") { g.fillStyle = `rgba(255,255,255,${.35 + .35 * Math.sin(t * 1.5 + p.p)})`; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill(); }
+      else if (p.k === "cloud") { if (!reduce) p.x += p.v; if (p.x > W + 60) p.x = -p.s * 3; cloud(p.x, p.y, p.s, m === "storm" ? .14 : .22); }
+      else if (p.k === "snow") { if (!reduce) { p.y += p.v; p.x += Math.sin(t + p.y / 40) * .3; } if (p.y > H) { p.y = -5; p.x = Math.random() * W; } g.fillStyle = "rgba(255,255,255,.8)"; g.beginPath(); g.arc(p.x, p.y, p.r, 0, 7); g.fill(); }
+      else if (p.k === "rain") { if (!reduce) { p.y += p.v; p.x -= 1; } if (p.y > H) { p.y = -10; p.x = Math.random() * (W + 50); } g.strokeStyle = "rgba(220,230,255,.25)"; g.lineWidth = 1; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - 2, p.y + 12); g.stroke(); }
+      else if (p.k === "sun") { const gr = g.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 3); gr.addColorStop(0, "rgba(255,250,220,.9)"); gr.addColorStop(.3, "rgba(255,230,170,.45)"); gr.addColorStop(1, "rgba(255,220,160,0)"); g.fillStyle = gr; g.fillRect(p.x - p.r * 3, p.y - p.r * 3, p.r * 6, p.r * 6); }
+    }
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i]; s.x += s.vx; s.y += s.vy; s.vy += .12; s.life -= .012;
+      if (s.life <= 0) { sparks.splice(i, 1); continue; }
+      g.save(); g.translate(s.x, s.y); g.rotate(s.a += s.va); g.fillStyle = s.c; g.globalAlpha = Math.min(1, s.life * 2); g.fillRect(-s.w / 2, -s.h / 2, s.w, s.h); g.restore();
+    }
+    requestAnimationFrame(frame);
+  }
+  const api = {
+    mode: "day", reset,
+    burst() {
+      const cols = ["#ffd45c", "#ff8a3d", "#ffffff", "#7ee0b5", "#ff6fa8", "#8ec5ff"];
+      for (let i = 0; i < 140; i++) sparks.push({ x: W / 2, y: H * .4, vx: (Math.random() - .5) * 14, vy: -Math.random() * 12 - 2, life: 1 + Math.random() * .5, a: 0, va: (Math.random() - .5) * .3, w: 6 + Math.random() * 6, h: 3 + Math.random() * 4, c: cols[i % cols.length] });
+    },
+  };
+  size(); addEventListener("resize", () => { size(); reset(); });
+  requestAnimationFrame(frame);
+  return api;
+})();
+
+const relayout = () => { if (lv) { layoutGrid(); placeLetters(); } };
+addEventListener("resize", relayout);
+addEventListener("orientationchange", () => setTimeout(relayout, 300));
+document.addEventListener("gesturestart", e => e.preventDefault());
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("layer").lastElementChild?.remove(); });
+
+if (!LEVELS.length) { $("msg").textContent = "Levels failed to load."; return; }
+loadLevel(Math.min(S.lvl, LEVELS.length - 1), true);
+if (!S.seenIntro) {
+  S.seenIntro = true; save();
+  modal(`<p class="eyebrow">How to play</p><h2>Wordwind</h2>
+    <p>Drag across the letters in the wheel to spell a word. Words that fit the grid fill in. Other real words are bonus words, and every ${BONUS_EVERY} earns coins.</p>
+    <p>Stuck? Spend coins to reveal a letter, or choose any square to reveal.</p>
+    <button class="btn" data-close>Play level ${S.lvl + 1}</button>`);
+}
+})();
+</script>
+</body>
+</html>
