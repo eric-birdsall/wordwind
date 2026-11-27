@@ -250,7 +250,7 @@ function loadLevel(i, keepProgress) {
   i = Math.max(0, Math.min(i, LEVELS.length - 1));
   S.lvl = i;
   const L = LEVELS[i];
-  if (!keepProgress || !S.cur || S.cur.lvl !== i) S.cur = { lvl: i, found: [], rev: [], hinted: [], bonus: [] };
+  if (!keepProgress || !S.cur || S.cur.lvl !== i || S.cur.sig !== L.l) S.cur = { lvl: i, sig: L.l, found: [], rev: [], hinted: [], bonus: [] };
   lv = L;
   cells = new Map();
   wordIdx = new Map();

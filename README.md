@@ -4,7 +4,7 @@ A swipe-to-spell crossword game for phones and desktop browsers. Drag across the
 
 **Play:** https://eric-birdsall.github.io/wordwind/
 
-- 200 levels in ten sky-themed chapters, from 4-letter wheels up to 7
+- 500 levels in 50 chapters of 10, from 4-letter wheels up to 7, with ten sky themes that rotate
 - Hints: reveal a letter, or pick any square to reveal
 - Progress is saved in your browser
 - Add it to your home screen to play full screen

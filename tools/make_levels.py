@@ -96,10 +96,10 @@ def try_place(grid, dirs, w, sr, sc, d):
 def band(n):
     # (base length, min words, max words)
     if n <= 5: return 4, 3, 4
-    if n <= 20: return 5, 4, 5
-    if n <= 45: return 5, 5, 7
-    if n <= 90: return 6, 5, 8
-    if n <= 140: return 6, 7, 10
+    if n <= 40: return 5, 4, 5
+    if n <= 100: return 5, 5, 7
+    if n <= 220: return 6, 5, 8
+    if n <= 340: return 6, 7, 10
     return 7, 7, 11
 
 def main():
@@ -107,7 +107,7 @@ def main():
     used_sets = set()
     levels = []
     by_len = {L: sorted(w for w in common if len(w) == L) for L in range(4, 8)}
-    N = 200
+    N = 500
     n = 1
     attempts = 0
     while n <= N and attempts < 50000:
@@ -152,7 +152,7 @@ def main():
     with open(out, "w") as f:
         f.write("window.LEVELS=" + json.dumps(levels, separators=(",", ":")) + ";\n")
     print(len(levels), "levels ->", out, os.path.getsize(out), "bytes")
-    for i in (0, 10, 50, 100, 150, 199):
+    for i in (0, 39, 99, 219, 339, 499):
         if i < len(levels):
             lv = levels[i]
             print(i + 1, lv["l"], lv["r"], "x", lv["c"], [w[0] for w in lv["w"]], len(lv["b"]), "bonus")
